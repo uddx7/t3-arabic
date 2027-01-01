@@ -1,0 +1,37 @@
+name: Nightly Arabic frontend
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Installed T3 Nightly version, without the leading v
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: voidzero-dev/setup-vp@v1.23.3
+        with:
+          node-version: "26.15.1"
+          run-install: false
+      - name: Build matching frontend
+        env:
+          T3_ARABIC_VERSION: ${{ inputs.version }}
+        run: node bin/build.mjs package
+      - name: Upload release archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          tag="t3-v${VERSION}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" .state/t3-arabic.tar.gz --clobber
+          else
+            gh release create "$tag" .state/t3-arabic.tar.gz --title "$tag" --notes "Unofficial Arabic custom frontend for official T3 Code ${VERSION}. Not affiliated with T3 Tools, Inc."
+          fi

@@ -1,0 +1,192 @@
+#!/bin/sh
+set -eu
+
+COMMAND="${1:-status}"
+HOME="${HOME:?HOME is required}"
+FRONTEND="$HOME/.t3/frontends/t3-arabic"
+CLI="$HOME/.local/bin/t3-arabic"
+STATE="$HOME/.t3-arabic"
+PREVIOUS="$STATE/previous"
+SETTINGS="$HOME/.t3/userdata/desktop-settings.json"
+
+nightly_version() {
+  if [ -n "${T3_ARABIC_VERSION:-}" ]; then
+    printf '%s\n' "$T3_ARABIC_VERSION"
+    return
+  fi
+  if [ -x "$HOME/.t3/bin/t3" ]; then
+    "$HOME/.t3/bin/t3" --version | sed -n 's/^t3 v//p'
+    return
+  fi
+  if command -v t3 >/dev/null 2>&1; then
+    t3 --version | sed -n 's/^t3 v//p'
+    return
+  fi
+  echo "T3 Code Nightly was not found." >&2
+  exit 1
+}
+
+frontend_active() {
+  [ -f "$SETTINGS" ] || return 1
+  python3 - "$SETTINGS" "$FRONTEND" <<'PY'
+import json, os, sys
+settings_path, frontend = sys.argv[1], os.path.realpath(sys.argv[2])
+try:
+    data = json.load(open(settings_path))
+except Exception:
+    sys.exit(1)
+custom = data.get("customFrontend") or {}
+directory = custom.get("directory") if isinstance(custom, dict) else None
+if not directory:
+    sys.exit(1)
+sys.exit(0 if os.path.realpath(directory) == frontend else 1)
+PY
+}
+
+print_enable() {
+  cat <<EOF
+Arabic frontend folder:
+$FRONTEND
+
+Keep official T3 Code installed. In T3 Code:
+1. View → Use Custom Frontend…
+2. Paste the folder path above
+3. Choose Trust and Use
+
+To return to the official UI: View → Restore Bundled Frontend
+This installer did not change the running frontend, theme, or language.
+EOF
+}
+
+install_cli() {
+  mkdir -p "$(dirname "$CLI")"
+  if [ -n "${T3_ARABIC_CLI_SOURCE:-}" ] && [ -f "$T3_ARABIC_CLI_SOURCE" ]; then
+    cp "$T3_ARABIC_CLI_SOURCE" "$CLI"
+  elif [ -f "$0" ]; then
+    cp "$0" "$CLI"
+  else
+    echo "could not install the t3-arabic command" >&2
+    exit 1
+  fi
+  chmod 755 "$CLI"
+}
+
+publish_build() {
+  src="$1"
+  marker="$src/.t3-arabic-build.json"
+  [ -f "$src/index.html" ] || { echo "archive is missing build/index.html" >&2; exit 1; }
+  [ -f "$marker" ] || { echo "archive is missing the build marker" >&2; exit 1; }
+  expected="$(nightly_version)"
+  actual="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["t3"])' "$marker")"
+  if [ "$actual" != "$expected" ]; then
+    echo "frontend is for T3 $actual, installed app is $expected" >&2
+    exit 1
+  fi
+  mkdir -p "$STATE"
+  if [ -d "$FRONTEND" ]; then
+    rm -rf "$PREVIOUS"
+    mkdir -p "$(dirname "$PREVIOUS")"
+    mv "$FRONTEND" "$PREVIOUS"
+  fi
+  mkdir -p "$FRONTEND"
+  # Copy assets first and index.html last so a running window does not load a half-copied build.
+  if command -v ditto >/dev/null 2>&1; then
+    ditto "$src" "$FRONTEND"
+  else
+    cp -R "$src"/. "$FRONTEND"/
+  fi
+  cp "$src/index.html" "$FRONTEND/index.html"
+}
+
+unpack_archive() {
+  archive="$1"
+  tmp="$(mktemp -d)"
+  tar -xzf "$archive" -C "$tmp"
+  if [ -f "$tmp/build/index.html" ]; then
+    printf '%s\n' "$tmp/build"
+  elif [ -f "$tmp/index.html" ]; then
+    printf '%s\n' "$tmp"
+  else
+    echo "archive does not contain a frontend build" >&2
+    exit 1
+  fi
+}
+
+resolve_archive() {
+  if [ -n "${T3_ARABIC_ARCHIVE:-}" ]; then
+    printf '%s\n' "$T3_ARABIC_ARCHIVE"
+    return
+  fi
+  version="$(nightly_version)"
+  url="https://github.com/uddx7/t3-arabic/releases/download/t3-v${version}/t3-arabic.tar.gz"
+  dest="$(mktemp -t t3-arabic).tar.gz"
+  curl -fsSL "$url" -o "$dest"
+  printf '%s\n' "$dest"
+}
+
+cmd_install() {
+  archive="$(resolve_archive)"
+  build="$(unpack_archive "$archive")"
+  publish_build "$build"
+  install_cli
+  print_enable
+}
+
+cmd_update() {
+  current=""
+  if [ -f "$FRONTEND/.t3-arabic-build.json" ]; then
+    current="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["t3"])' "$FRONTEND/.t3-arabic-build.json")"
+  fi
+  wanted="$(nightly_version)"
+  if [ "$current" = "$wanted" ]; then
+    echo "Arabic frontend already matches T3 $wanted"
+    print_enable
+    return
+  fi
+  cmd_install
+}
+
+cmd_rollback() {
+  [ -d "$PREVIOUS" ] || { echo "no previous Arabic frontend to restore" >&2; exit 1; }
+  rm -rf "$FRONTEND"
+  mv "$PREVIOUS" "$FRONTEND"
+  echo "Restored the previous Arabic frontend at $FRONTEND"
+}
+
+cmd_status() {
+  version="$(nightly_version || true)"
+  echo "T3: ${version:-unknown}"
+  if [ -f "$FRONTEND/.t3-arabic-build.json" ]; then
+    echo "Frontend: $FRONTEND"
+    cat "$FRONTEND/.t3-arabic-build.json"
+  else
+    echo "Frontend: not installed"
+  fi
+  if frontend_active; then
+    echo "Official T3 is currently pointed at the Arabic frontend."
+  else
+    echo "Official T3 is not using the Arabic frontend."
+  fi
+}
+
+cmd_uninstall() {
+  if frontend_active; then
+    echo "Restore the official frontend first: View → Restore Bundled Frontend" >&2
+    exit 1
+  fi
+  rm -rf "$FRONTEND" "$PREVIOUS" "$CLI"
+  rmdir "$STATE" 2>/dev/null || true
+  echo "Removed the Arabic frontend files. Official T3 Code was left in place."
+}
+
+case "$COMMAND" in
+  install) cmd_install ;;
+  update) cmd_update ;;
+  rollback) cmd_rollback ;;
+  status) cmd_status ;;
+  uninstall) cmd_uninstall ;;
+  *)
+    echo "usage: t3-arabic install|update|rollback|status|uninstall" >&2
+    exit 1
+    ;;
+esac
