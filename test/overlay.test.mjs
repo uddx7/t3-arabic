@@ -9,7 +9,7 @@ const root = Path.resolve(import.meta.dirname, "..");
 const manifest = JSON.parse(FS.readFileSync(Path.join(root, "overlay/manifest.json"), "utf8"));
 
 test("overlay snapshot contains every manifest file and nothing else", () => {
-  assert.equal(manifest.sourceCommit, "6f1ed20fb337fd465c78442079a30dc3598d2a2d");
+  assert.equal(manifest.sourceCommit, "3d56dab5a198030d1b36ee8079ffaf719e3cb19c");
   assert.ok(manifest.files.includes("apps/web/src/i18n/translations/ar.json"));
   assert.equal(manifest.files.includes("apps/web/src/i18n/translations/en.json"), false);
   assert.equal(manifest.files.some((file) => file.startsWith("apps/mobile/")), false);

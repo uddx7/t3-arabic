@@ -1,8 +1,8 @@
 {
   "sourceRepo": "https://github.com/uddx7/t3code.git",
   "sourceBranch": "arabic",
-  "sourceCommit": "6f1ed20fb337fd465c78442079a30dc3598d2a2d",
-  "baseCommit": "90d3e6a351362c67f8c4b491872827a9af686d35",
+  "sourceCommit": "3d56dab5a198030d1b36ee8079ffaf719e3cb19c",
+  "baseCommit": "4ea92bc9f41a937cdcd58d9e81e9f70bb0386720",
   "files": [
     "apps/web/gt.config.json",
     "apps/web/index.html",
